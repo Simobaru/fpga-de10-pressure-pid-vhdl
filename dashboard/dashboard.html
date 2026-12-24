@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCADA Telemetría Planta de Presión — DE10-Lite FPGA</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: #111827;
+      --card-border: #1f293d;
+      --text-main: #f3f4f6;
+      --text-dim: #9ca3af;
+      --accent-sp: #ef4444;    /* Rojo: Setpoint */
+      --accent-pv: #06b6d4;    /* Cyan: Presion Medida */
+      --accent-u: #10b981;     /* Verde: Valvula */
+      --accent-warn: #f59e0b;
+      --accent-mode: #a855f7;
+      --font-mono: 'SF Mono', Consolas, 'Courier New', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      padding: 18px 20px;
+      min-height: 100vh;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--card-border);
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .title-group h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      background: #1e293b;
+      color: #38bdf8;
+      font-size: 0.75rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #0284c7;
+      font-family: var(--font-mono);
+    }
+    .title-group p {
+      font-size: 0.83rem;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+
+    .controls-group {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #161e2e;
+      border: 1px solid var(--card-border);
+      padding: 7px 13px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #64748b;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .dot.connected { background: #10b981; box-shadow: 0 0 10px #10b981; }
+    .dot.streaming { background: #38bdf8; box-shadow: 0 0 12px #38bdf8; }
+
+    select, button {
+      background: #1e293b;
+      color: var(--text-main);
+      border: 1px solid #334155;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    select:hover, button:hover {
+      background: #334155;
+      border-color: #475569;
+    }
+    #btnConnect { background: #0284c7; border-color: #0369a1; color: #fff; }
+    #btnConnect:hover { background: #0369a1; }
+    #btnConnect.disconnect { background: #dc2626; border-color: #b91c1c; }
+
+    /* Banner informativo de Hardware */
+    .hardware-banner {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-left: 4px solid #38bdf8;
+      border-radius: 8px;
+      padding: 9px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .hw-tag {
+      background: #1e293b;
+      color: #38bdf8;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-weight: bold;
+    }
+    .diag-box {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: #a5f3fc;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .filter-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #161e2e;
+      border: 1px solid #334155;
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: #cbd5e1;
+      font-family: sans-serif;
+      font-size: 0.75rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* Grid KPIs (5 tarjetas: SP, PV, u, Error, Modo en vivo) */
+    .grid-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .kpi-card.sp::before   { background: var(--accent-sp); }
+    .kpi-card.pv::before   { background: var(--accent-pv); }
+    .kpi-card.u::before    { background: var(--accent-u); }
+    .kpi-card.err::before  { background: var(--accent-warn); }
+    .kpi-card.mode::before { background: var(--accent-mode); }
+
+    .kpi-label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-size: 2rem;
+      font-weight: 800;
+      font-family: var(--font-mono);
+      line-height: 1.1;
+      margin-bottom: 4px;
+    }
+    .kpi-sub {
+      font-size: 0.73rem;
+      color: var(--text-dim);
+    }
+
+    .mode-badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      font-weight: 800;
+      margin-bottom: 5px;
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+    }
+    .mode-badge.paro    { background: #1e293b; color: #94a3b8; border-color: #475569; }
+    .mode-badge.manual  { background: #172554; color: #60a5fa; border-color: #2563eb; }
+    .mode-badge.onoff   { background: #431407; color: #fb923c; border-color: #ea580c; }
+    .mode-badge.auto    { background: #064e3b; color: #34d399; border-color: #10b981; }
+    .mode-badge.alarm   { background: #450a0a; color: #f87171; border-color: #ef4444; animation: pulse 1s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 12px 2px rgba(239, 68, 68, 0.7); }
+    }
+
+    /* Panel Interactivo de Guía de Modos y Switches DE10-Lite */
+    .guide-panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .guide-panel.collapsed .guide-body { display: none; }
+
+    .guide-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .guide-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .guide-hint {
+      font-size: 0.76rem;
+      color: var(--text-dim);
+      font-weight: 400;
+    }
+
+    .guide-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #1e293b;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .guide-body { grid-template-columns: 1fr; }
+    }
+
+    .mode-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .mode-btn {
+      background: #0f172a;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-btn:hover { background: #1e293b; border-color: #64748b; }
+    .mode-btn.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+    }
+
+    /* Maqueta física de los 10 Switches SW9..SW0 */
+    .sw-board {
+      background: #0b1120;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 10px 10px 8px 10px;
+    }
+    .sw-board-caption {
+      font-size: 0.72rem;
+      color: #94a3b8;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+    }
+    .sw-row {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 5px;
+    }
+    .sw-unit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 2px;
+      border-radius: 6px;
+      background: #111827;
+      border: 1px solid #1f293d;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .sw-unit:hover { border-color: #475569; }
+    .sw-unit.on {
+      border-color: #10b981;
+      background: #06281e;
+    }
+    .sw-led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #334155;
+    }
+    .sw-unit.on .sw-led {
+      background: #ef4444;
+      box-shadow: 0 0 7px #ef4444;
+    }
+    .sw-track {
+      width: 16px;
+      height: 28px;
+      background: #020617;
+      border: 1px solid #475569;
+      border-radius: 3px;
+      position: relative;
+    }
+    .sw-knob {
+      width: 12px;
+      height: 11px;
+      background: #64748b;
+      border-radius: 2px;
+      position: absolute;
+      left: 1px;
+      bottom: 2px;
+      transition: all 0.15s;
+    }
+    .sw-unit.on .sw-knob {
+      bottom: 13px;
+      background: #10b981;
+    }
+    .sw-name {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .sw-role {
+      font-size: 0.62rem;
+      color: #94a3b8;
+      text-align: center;
+      line-height: 1.05;
+    }
+    .sw-unit.on .sw-role { color: #6ee7b7; font-weight: 600; }
+
+    /* Tarjeta de instrucciones del modo seleccionado */
+    .instr-card {
+      background: #0b1120;
+      border: 1px solid #1e293b;
+      border-left: 4px solid #10b981;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+    .instr-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .instr-sw-pill {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      background: #064e3b;
+      color: #6ee7b7;
+      border: 1px solid #10b981;
+      padding: 2px 8px;
+      border-radius: 5px;
+    }
+    .instr-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: #cbd5e1;
+    }
+    .instr-list li strong { color: #f8fafc; }
+    .keys-strip {
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px dashed #334155;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .keys-strip code {
+      background: #1e293b;
+      color: #38bdf8;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+    }
+
+    .charts-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .chart-box {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      position: relative;
+    }
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .chart-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .legend-row {
+      display: flex;
+      gap: 15px;
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .legend-color { width: 12px; height: 3px; border-radius: 2px; }
+
+    canvas {
+      width: 100%;
+      height: 260px;
+      display: block;
+      background: #0d131f;
+      border-radius: 8px;
+    }
+
+    footer {
+      margin-top: 20px;
+      padding-top: 12px;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-dim);
+      font-size: 0.78rem;
+      font-family: var(--font-mono);
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="title-group">
+      <h1>
+        <span>Planta de Control de Presión</span>
+        <span class="badge">UAO · DE10-Lite FPGA</span>
+      </h1>
+      <p>Telemetría Industrial en Tiempo Real (50 ms / 20 Hz) · Intel MAX 10</p>
+    </div>
+
+    <div class="controls-group">
+      <div class="status-pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Desconectado</span>
+      </div>
+      <select id="baudRateSelect">
+        <option value="115200" selected>115200 baudios (SW9=0)</option>
+        <option value="9600">9600 baudios (SW9=1)</option>
+      </select>
+      <button id="btnConnect">Conectar Puerto COM</button>
+      <button id="btnClear" title="Reinicia las gráficas y el buffer CSV para un ensayo limpio">Limpiar Gráfica</button>
+      <button id="btnExport">Exportar CSV</button>
+      <button id="btnDemo">Modo Demo</button>
+    </div>
+  </header>
+
+  <!-- Barra de Diagnóstico y Hardware en Vivo -->
+  <div class="hardware-banner">
+    <div>
+      <strong>Conexión:</strong>
+      DE10 <span class="hw-tag">PIN_W6 (JP1 Pin 9)</span> ➔ Arduino <span class="hw-tag">Pin 6 Digital (D6)</span> |
+      <span class="hw-tag">GND a GND</span> |
+      PWM: <span class="hw-tag">PIN_V8 (JP1 Pin 5)</span>
+    </div>
+    <div class="diag-box">
+      <span>Trama: <strong id="diagRaw" style="color:#38bdf8;">[ Esperando... ]</strong></span>
+      <span>Pkts: <strong id="diagPkts" style="color:#10b981;">0</strong></span>
+      <span>Tasa: <strong id="diagRate" style="color:#f59e0b;">0 Hz</strong></span>
+      <label class="filter-toggle" title="Descarta picos aislados de 1 muestra por SoftwareSerial a 115200 baudios">
+        <input type="checkbox" id="chkFilter" checked> Filtro anti-picos
+      </label>
+    </div>
+  </div>
+
+  <main>
+    <!-- 5 Tarjetas KPI: SP, PV, u, Error y Modo Activo -->
+    <section class="grid-kpis">
+      <div class="kpi-card sp">
+        <div class="kpi-label">Setpoint (SP)</div>
+        <div class="kpi-value" id="valSP" style="color: var(--accent-sp);">--</div>
+        <div class="kpi-sub">Referencia deseada [psi]</div>
+      </div>
+      <div class="kpi-card pv">
+        <div class="kpi-label">Presión Medida (PV)</div>
+        <div class="kpi-value" id="valPV" style="color: var(--accent-pv);">--</div>
+        <div class="kpi-sub">Transmisor 1-5 V [psi]</div>
+      </div>
+      <div class="kpi-card u">
+        <div class="kpi-label">Apertura Válvula (u)</div>
+        <div class="kpi-value" id="valU" style="color: var(--accent-u);">--</div>
+        <div class="kpi-sub">Salida PWM PIN_V8 [0..100 %]</div>
+      </div>
+      <div class="kpi-card err">
+        <div class="kpi-label">Error de Control (e)</div>
+        <div class="kpi-value" id="valErr" style="color: var(--accent-warn);">--</div>
+        <div class="kpi-sub">e = SP - PV [psi]</div>
+      </div>
+      <div class="kpi-card mode">
+        <div class="kpi-label">Modo Activo (Operador / Estimado)</div>
+        <div><span class="mode-badge paro" id="valModeBadge">ESPERANDO DATOS</span></div>
+        <div class="kpi-sub" id="valModeSub">Etiqueta: <strong id="lblSelectedMode" style="color:#e2e8f0;">PID Completo</strong></div>
+      </div>
+    </section>
+
+    <!-- Panel Interactivo: Guía de Modos y Maqueta de Switches DE10-Lite -->
+    <section class="guide-panel" id="guidePanel">
+      <div class="guide-header">
+        <div class="guide-title">
+          <span>Guía de Modos y Switches Físicos (DE10-Lite)</span>
+          <span class="guide-hint">Haz clic en un modo para ver exactamente qué switches subir en la tarjeta y etiquetar el ensayo</span>
+        </div>
+        <button id="btnToggleGuide" style="padding:5px 10px; font-size:0.76rem;">Ocultar Guía</button>
+      </div>
+
+      <div class="guide-body">
+        <div>
+          <!-- Botones rápidos de selección de modo -->
+          <div class="mode-buttons" id="modeButtons">
+            <button class="mode-btn" data-mode="PARO">0. Paro Seguro</button>
+            <button class="mode-btn" data-mode="MANUAL">1. Manual (Lazo Abierto)</button>
+            <button class="mode-btn" data-mode="ONOFF1">2. ON-OFF (±1 psi)</button>
+            <button class="mode-btn" data-mode="ONOFF2">3. ON-OFF (±2 psi)</button>
+            <button class="mode-btn" data-mode="P">4. Proporcional (P)</button>
+            <button class="mode-btn" data-mode="PI">5. PI (Sin Offset)</button>
+            <button class="mode-btn active" data-mode="PID">6. PID Completo</button>
+          </div>
+
+          <!-- Maqueta interactiva de SW9..SW0 (orden físico exacto de la DE10-Lite) -->
+          <div class="sw-board">
+            <div class="sw-board-caption">
+              <span>◀ IZQUIERDA (SW9) — DISPOSICIÓN FÍSICA REAL EN DE10-LITE — DERECHA (SW0) ▶</span>
+              <span>ARRIBA = 1 (Verde) · ABAJO = 0</span>
+            </div>
+            <div class="sw-row" id="swRow"></div>
+          </div>
+        </div>
+
+        <!-- Tarjeta de instrucciones paso a paso del modo seleccionado -->
+        <div class="instr-card" id="instrCard">
+          <div class="instr-title">
+            <span id="instrTitle">Modo PID Completo (Recomendado)</span>
+            <span class="instr-sw-pill" id="instrSwPill">SW0 = 1 · SW4 = 1</span>
+          </div>
+          <ul class="instr-list" id="instrList"></ul>
+          <div class="keys-strip">
+            <span><code>KEY0</code> Subir (+1)</span>
+            <span><code>KEY1</code> Bajar (−1)</span>
+            <span><code>HEX5..3</code> PV (psi)</span>
+            <span><code>HEX2..0</code> SP o u% (<code>SW8</code>)</span>
+            <span><code>SW7=1</code> Bypass sensor</span>
+            <span><code>SW9=0</code> 115200 bps / Suave</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="charts-container">
+      <div class="chart-box">
+        <div class="chart-header">
+          <span class="chart-title">Curvas de Presión: Referencia vs Medida</span>
+          <div class="legend-row">
+            <div class="legend-item"><span class="legend-color" style="background: var(--accent-sp);"></span> SP (psi)</div>
+            <div class="legend-item"><span class="legend-color" style="background: var(--accent-pv);"></span> PV (psi)</div>
+          </div>
+        </div>
+        <canvas id="canvasPressure"></canvas>
+      </div>
+
+      <div class="chart-box">
+        <div class="chart-header">
+          <span class="chart-title">Acción de Control: Apertura de Válvula Proporcional</span>
+          <div class="legend-row">
+            <div class="legend-item"><span class="legend-color" style="background: var(--accent-u);"></span> u (%)</div>
+          </div>
+        </div>
+        <canvas id="canvasValve"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Muestreo: 50 ms (20 Hz) · Buffer en pantalla: 300 puntos (15 s continuos) · Prioridad HW: Paro/≥77psi &gt; Manual &gt; Falla &gt; PID &gt; PI &gt; P &gt; ON-OFF</span>
+    <span>Universidad Autónoma de Occidente · Laboratorio de Instrumentación y Control</span>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // CONFIGURACIÓN DE MODOS Y SWITCHES FÍSICOS DE LA DE10-LITE
+    // =========================================================================
+    const SW_META = [
+      { idx: 9, name: 'SW9', role: 'Perfil/Baud' },
+      { idx: 8, name: 'SW8', role: 'HEX u%' },
+      { idx: 7, name: 'SW7', role: 'Bypass' },
+      { idx: 6, name: 'SW6', role: 'Banda ±2' },
+      { idx: 5, name: 'SW5', role: 'MANUAL' },
+      { idx: 4, name: 'SW4', role: 'PID' },
+      { idx: 3, name: 'SW3', role: 'PI' },
+      { idx: 2, name: 'SW2', role: 'P' },
+      { idx: 1, name: 'SW1', role: 'ON-OFF' },
+      { idx: 0, name: 'SW0', role: 'MARCHA' }
+    ];
+
+    const MODES_CONFIG = {
+      PARO: {
+        label: 'Paro Seguro',
+        title: 'Modo Paro Forzado (Válvula Cerrada)',
+        pill: 'SW0 = 0 (Todos abajo)',
+        swOn: [],
+        steps: [
+          '<strong>Switches:</strong> Mantén <strong>SW0 = 0</strong> (abajo). Tiene prioridad máxima sobre cualquier otro modo.',
+          '<strong>Comportamiento:</strong> Salida forzada en <strong>u = 0% (0.0 V)</strong> y acumulador integral reiniciado en I_INIT (7.8%).',
+          '<strong>Uso ideal:</strong> Antes de conectar aire/válvula o para detener de emergencia; permite ajustar el Setpoint con KEY0/KEY1 sin abrir la válvula.'
+        ]
+      },
+      MANUAL: {
+        label: 'Modo Manual',
+        title: 'Modo Manual — Lazo Abierto (0..100 %)',
+        pill: 'SW0 = 1 · SW5 = 1',
+        swOn: [0, 5],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong> y <strong>SW5 = 1</strong> (los demás en 0; SW9=0 para 115200 baudios).',
+          '<strong>Ajuste directo:</strong> Arranca en <strong>u = 8%</strong>. Usa <strong>KEY0 (+)</strong> y <strong>KEY1 (−)</strong> para variar la apertura de 0 a 100%.',
+          '<strong>Indicadores:</strong> Encienden <strong>LEDR5</strong> y <strong>LEDR7</strong>; HEX2..0 muestra el % de apertura. No bloquea por falla de sensor.'
+        ]
+      },
+      ONOFF1: {
+        label: 'ON-OFF (±1 psi)',
+        title: 'Control ON-OFF — Banda Estrecha (±1 psi)',
+        pill: 'SW0 = 1 · SW1 = 1 · SW6 = 0',
+        swOn: [0, 1],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong> y <strong>SW1 = 1</strong>; deja <strong>SW6 = 0</strong> (y SW2..SW5 abajo).',
+          '<strong>Umbrales (SP=40):</strong> Abre al <strong>100%</strong> si PV ≤ <strong>39 psi</strong> y cierra al <strong>0%</strong> si PV ≥ <strong>41 psi</strong>.',
+          '<strong>Indicadores:</strong> <strong>LEDR1</strong> encendido, <strong>LEDR6</strong> parpadea con cada pulso de válvula (~15 s de periodo, 39–45 psi).'
+        ]
+      },
+      ONOFF2: {
+        label: 'ON-OFF (±2 psi)',
+        title: 'Control ON-OFF — Banda Ancha (±2 psi)',
+        pill: 'SW0 = 1 · SW1 = 1 · SW6 = 1',
+        swOn: [0, 1, 6],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong>, <strong>SW1 = 1</strong> y <strong>SW6 = 1</strong> (SW2..SW5 abajo).',
+          '<strong>Umbrales (SP=40):</strong> Abre al <strong>100%</strong> si PV ≤ <strong>38 psi</strong> y cierra al <strong>0%</strong> si PV ≥ <strong>42 psi</strong>.',
+          '<strong>Indicadores:</strong> <strong>LEDR1</strong> encendido, <strong>LEDR6</strong> indica válvula abierta (~21 s de periodo, menos desgaste que ±1 psi).'
+        ]
+      },
+      P: {
+        label: 'Proporcional (P)',
+        title: 'Control Proporcional Puro (u = Kp·e / 16)',
+        pill: 'SW0 = 1 · SW2 = 1',
+        swOn: [0, 2],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong> y <strong>SW2 = 1</strong> (SW3..SW5 abajo; SW9=0 perfil suave 1.07 %/psi).',
+          '<strong>Comportamiento:</strong> Modula suavemente la válvula proporcional al error, pero presenta <strong>offset permanente</strong> por debajo del SP.',
+          '<strong>Indicadores:</strong> Enciende <strong>LEDR2</strong>. Sube <strong>SW8 = 1</strong> si quieres ver u% en HEX2..0 en lugar del Setpoint.'
+        ]
+      },
+      PI: {
+        label: 'Control PI',
+        title: 'Control Proporcional + Integral (Error Estacionario = 0)',
+        pill: 'SW0 = 1 · SW3 = 1',
+        swOn: [0, 3],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong> y <strong>SW3 = 1</strong> (SW4 y SW5 abajo; SW9=0 perfil suave Ti = 12.8 s).',
+          '<strong>Comportamiento:</strong> Elimina el offset estático (<strong>e_ss ≈ 0 psi</strong>) y rechaza fugas gracias al integrador con anti-windup.',
+          '<strong>Indicadores:</strong> Enciende <strong>LEDR3</strong>. Apertura típica en equilibrio: <strong>~7–8%</strong> sin saturación.'
+        ]
+      },
+      PID: {
+        label: 'PID Completo',
+        title: 'Control PID Completo (P + I − D sobre PV)',
+        pill: 'SW0 = 1 · SW4 = 1',
+        swOn: [0, 4],
+        steps: [
+          '<strong>Switches:</strong> Sube <strong>SW0 = 1</strong> y <strong>SW4 = 1</strong> (SW5 abajo; SW9=0: Kp=1.07%/psi, Ti=12.8 s, Td=0.6 s).',
+          '<strong>Comportamiento:</strong> Añade freno derivativo sobre <strong>−dPV/dt</strong> (sin golpe al mover SP con KEY0/KEY1) y anti-windup condicional.',
+          '<strong>Indicadores:</strong> Enciende <strong>LEDR4</strong>. Ante escalón 40→60 psi llega a pico u ≈ 25% sin saturar.'
+        ]
+      }
+    };
+
+    let selectedModeKey = 'PID';
+    let swStates = new Array(10).fill(false);
+
+    // Renderizar maqueta de 10 switches
+    const swRow = document.getElementById('swRow');
+    function renderSwitchBoard() {
+      swRow.innerHTML = '';
+      SW_META.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'sw-unit' + (swStates[m.idx] ? ' on' : '');
+        div.title = `${m.name}: ${m.role} (clic para probar en la guía)`;
+        div.innerHTML = `
+          <div class="sw-led"></div>
+          <div class="sw-track"><div class="sw-knob"></div></div>
+          <div class="sw-name">${m.name}</div>
+          <div class="sw-role">${m.role}</div>
+        `;
+        div.addEventListener('click', () => {
+          swStates[m.idx] = !swStates[m.idx];
+          syncModeFromSwitches();
+        });
+        swRow.appendChild(div);
+      });
+    }
+
+    function applyModePreset(modeKey) {
+      selectedModeKey = modeKey;
+      const cfg = MODES_CONFIG[modeKey];
+      swStates = new Array(10).fill(false);
+      cfg.swOn.forEach(i => swStates[i] = true);
+      updateGuideUI(cfg);
+    }
+
+    function syncModeFromSwitches() {
+      // Misma jerarquía de prioridades exacta que pid_controller.vhd
+      let key = 'PARO';
+      if (!swStates[0]) key = 'PARO';
+      else if (swStates[5]) key = 'MANUAL';
+      else if (swStates[4]) key = 'PID';
+      else if (swStates[3]) key = 'PI';
+      else if (swStates[2]) key = 'P';
+      else if (swStates[1]) key = swStates[6] ? 'ONOFF2' : 'ONOFF1';
+      else key = 'PARO';
+
+      selectedModeKey = key;
+      updateGuideUI(MODES_CONFIG[key]);
+    }
+
+    function updateGuideUI(cfg) {
+      renderSwitchBoard();
+      document.querySelectorAll('.mode-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.mode === selectedModeKey);
+      });
+      document.getElementById('instrTitle').textContent = cfg.title;
+      document.getElementById('instrSwPill').textContent = cfg.pill;
+      document.getElementById('instrList').innerHTML = cfg.steps.map(s => `<li>▪ ${s}</li>`).join('');
+      document.getElementById('lblSelectedMode').textContent = cfg.label;
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyModePreset(btn.dataset.mode));
+    });
+
+    const guidePanel = document.getElementById('guidePanel');
+    const btnToggleGuide = document.getElementById('btnToggleGuide');
+    btnToggleGuide.addEventListener('click', () => {
+      const isCol = guidePanel.classList.toggle('collapsed');
+      btnToggleGuide.textContent = isCol ? 'Mostrar Guía' : 'Ocultar Guía';
+    });
+
+    // Inicializar guía en PID por defecto
+    applyModePreset('PID');
+
+    // =========================================================================
+    // VARIABLES DE TELEMETRÍA, DETECTOR HEURÍSTICO DE MODO Y BUFFER HISTÓRICO
+    // =========================================================================
+    const MAX_POINTS = 300;
+    const history = { t: [], sp: [], pv: [], u: [] };
+    let csvRecords = [["Tiempo_s", "SP_psi", "PV_psi", "u_pct", "Modo_Etiqueta"]];
+
+    let port = null;
+    let reader = null;
+    let keepReading = false;
+    let startTime = null;
+    let demoTimer = null;
+    let totalPackets = 0;
+    let lastSecondPackets = 0;
+    let lastSecondTime = Date.now();
+    let renderRequested = false;
+
+    // Estado del filtro anti-picos y detector de régimen
+    let lastValid = null;
+    let lastHighPulseTime = 0;
+    let recentU = [];
+    let recentErr = [];
+
+    // Elementos DOM
+    const btnConnect = document.getElementById('btnConnect');
+    const btnClear   = document.getElementById('btnClear');
+    const btnExport  = document.getElementById('btnExport');
+    const btnDemo    = document.getElementById('btnDemo');
+    const chkFilter  = document.getElementById('chkFilter');
+    const statusDot  = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+
+    const diagRaw  = document.getElementById('diagRaw');
+    const diagPkts = document.getElementById('diagPkts');
+    const diagRate = document.getElementById('diagRate');
+
+    const valSP  = document.getElementById('valSP');
+    const valPV  = document.getElementById('valPV');
+    const valU   = document.getElementById('valU');
+    const valErr = document.getElementById('valErr');
+    const valModeBadge = document.getElementById('valModeBadge');
+
+    const canvasP = document.getElementById('canvasPressure');
+    const canvasU = document.getElementById('canvasValve');
+
+    function setupCanvas(c) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = c.getBoundingClientRect();
+      c.width = rect.width * dpr;
+      c.height = rect.height * dpr;
+      const ctx = c.getContext('2d');
+      ctx.scale(dpr, dpr);
+      return { ctx, width: rect.width, height: rect.height };
+    }
+
+    let pGraph = setupCanvas(canvasP);
+    let uGraph = setupCanvas(canvasU);
+
+    window.addEventListener('resize', () => {
+      pGraph = setupCanvas(canvasP);
+      uGraph = setupCanvas(canvasU);
+      renderCharts();
+    });
+
+    setInterval(() => {
+      const now = Date.now();
+      const elapsed = (now - lastSecondTime) / 1000;
+      if (elapsed >= 0.9) {
+        const rate = (lastSecondPackets / elapsed).toFixed(0);
+        diagRate.textContent = `${rate} Hz`;
+        lastSecondPackets = 0;
+        lastSecondTime = now;
+      }
+    }, 1000);
+
+    // Estimación en vivo del comportamiento del controlador (Opción A sin modificar FPGA)
+    function updateEstimatedMode(sp, pv, u) {
+      const now = Date.now();
+      const err = sp - pv;
+      if (u >= 98) lastHighPulseTime = now;
+
+      recentU.push(u);
+      recentErr.push(err);
+      if (recentU.length > 50) { // ~2.5 s @ 20 Hz
+        recentU.shift();
+        recentErr.shift();
+      }
+
+      const uMin = Math.min(...recentU);
+      const uMax = Math.max(...recentU);
+      const avgAbsErr = recentErr.reduce((a, b) => a + Math.abs(b), 0) / recentErr.length;
+
+      let text = 'AUTO CONTINUO (P/PI/PID)';
+      let cls  = 'auto';
+
+      if (pv >= 77) {
+        text = 'ALARMA SOBREPRESIÓN (≥77)';
+        cls  = 'alarm';
+      } else if (now - lastHighPulseTime < 24000 && (u >= 98 || u === 0)) {
+        text = 'ON-OFF (0 ↔ 100%)';
+        cls  = 'onoff';
+      } else if (recentU.length >= 25 && uMax === 0) {
+        text = 'PARO / VÁLVULA CERRADA';
+        cls  = 'paro';
+      } else if (recentU.length >= 45 && uMin === uMax && uMin > 0 && uMin < 100 && avgAbsErr >= 3) {
+        text = `MANUAL (u fijo ${u.toFixed(0)}%)`;
+        cls  = 'manual';
+      } else {
+        text = 'CONTINUO (P / PI / PID)';
+        cls  = 'auto';
+      }
+
+      valModeBadge.textContent = text;
+      valModeBadge.className = 'mode-badge ' + cls;
+    }
+
+    // Procesar nuevo dato recibido
+    function pushData(sp, pv, u) {
+      // Filtro anti-glitches en tiempo real (descarta errores de carácter de SoftwareSerial 115200)
+      if (chkFilter.checked) {
+        if (sp < 0 || sp > 150 || pv < 0 || pv > 150 || u < 0 || u > 100) return;
+        if (lastValid) {
+          // Descarta saltos imposibles de 1 sola muestra (>22 psi en 50 ms)
+          if (Math.abs(pv - lastValid.pv) > 22 || Math.abs(sp - lastValid.sp) > 22) {
+            return;
+          }
+        }
+      }
+      lastValid = { sp, pv, u };
+
+      if (!startTime) startTime = Date.now();
+      const t = ((Date.now() - startTime) / 1000).toFixed(2);
+
+      history.t.push(t);
+      history.sp.push(sp);
+      history.pv.push(pv);
+      history.u.push(u);
+
+      if (history.t.length > MAX_POINTS) {
+        history.t.shift();
+        history.sp.shift();
+        history.pv.shift();
+        history.u.shift();
+      }
+
+      csvRecords.push([t, sp, pv, u, MODES_CONFIG[selectedModeKey].label]);
+
+      valSP.textContent = sp.toFixed(0);
+      valPV.textContent = pv.toFixed(0);
+      valU.textContent  = u.toFixed(0) + '%';
+      const err = sp - pv;
+      valErr.textContent = (err >= 0 ? '+' : '') + err.toFixed(0);
+
+      updateEstimatedMode(sp, pv, u);
+
+      if (!renderRequested) {
+        renderRequested = true;
+        requestAnimationFrame(() => {
+          renderCharts();
+          renderRequested = false;
+        });
+      }
+    }
+
+    // Botón Limpiar Gráfica (ideal entre ensayos durante la sustentación)
+    btnClear.addEventListener('click', () => {
+      history.t.length = 0;
+      history.sp.length = 0;
+      history.pv.length = 0;
+      history.u.length = 0;
+      csvRecords = [["Tiempo_s", "SP_psi", "PV_psi", "u_pct", "Modo_Etiqueta"]];
+      startTime = null;
+      lastValid = null;
+      recentU = [];
+      recentErr = [];
+      lastHighPulseTime = 0;
+      renderCharts();
+    });
+
+    function renderCharts() {
+      drawStripChart(pGraph, [
+        { data: history.sp, color: '#ef4444', label: 'SP' },
+        { data: history.pv, color: '#06b6d4', label: 'PV' }
+      ], 0, 100, 'psi');
+
+      drawStripChart(uGraph, [
+        { data: history.u, color: '#10b981', label: 'u' }
+      ], 0, 100, '%');
+    }
+
+    function drawStripChart(graph, series, yMin, yMax, unit) {
+      const { ctx, width, height } = graph;
+      ctx.clearRect(0, 0, width, height);
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = yMin; y <= yMax; y += 20) {
+        const py = height - ((y - yMin) / (yMax - yMin)) * (height - 30) - 15;
+        ctx.moveTo(40, py);
+        ctx.lineTo(width, py);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(y + unit, 35, py + 3);
+      }
+      ctx.stroke();
+
+      const len = history.t.length;
+      if (len === 0) return;
+
+      series.forEach(s => {
+        if (!s.data || s.data.length === 0) return;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+
+        for (let i = 0; i < s.data.length; i++) {
+          let x;
+          if (len < MAX_POINTS) {
+            x = 45 + (i / Math.max(1, len - 1)) * (width - 55);
+          } else {
+            x = 45 + (i / (MAX_POINTS - 1)) * (width - 55);
+          }
+          const val = Math.max(yMin, Math.min(yMax, s.data[i]));
+          const y = height - ((val - yMin) / (yMax - yMin)) * (height - 30) - 15;
+
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        const lastIdx = s.data.length - 1;
+        let lastX;
+        if (len < MAX_POINTS) {
+          lastX = 45 + (lastIdx / Math.max(1, len - 1)) * (width - 55);
+        } else {
+          lastX = 45 + (lastIdx / (MAX_POINTS - 1)) * (width - 55);
+        }
+        const lastVal = Math.max(yMin, Math.min(yMax, s.data[lastIdx]));
+        const lastY = height - ((lastVal - yMin) / (yMax - yMin)) * (height - 30) - 15;
+
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(lastX, lastY, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = s.color;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(s.data[lastIdx].toFixed(0), lastX + 6, lastY - 4);
+      });
+    }
+
+    // =========================================================================
+    // WEB SERIAL API (INTACTA Y VALIDADA EN LABORATORIO)
+    // =========================================================================
+    btnConnect.addEventListener('click', async () => {
+      if (port) {
+        keepReading = false;
+        if (reader) {
+          try { await reader.cancel(); } catch (e) {}
+        }
+        if (port) {
+          try { await port.close(); } catch (e) {}
+        }
+        port = null;
+        reader = null;
+        statusDot.className = 'dot';
+        statusText.textContent = 'Desconectado';
+        btnConnect.textContent = 'Conectar Puerto COM';
+        btnConnect.classList.remove('disconnect');
+        diagRaw.textContent = '[ Desconectado ]';
+        return;
+      }
+
+      if (!('serial' in navigator)) {
+        alert('Tu navegador no soporta Web Serial API.\nPor favor usa Google Chrome, Microsoft Edge u Opera en Windows.');
+        return;
+      }
+
+      try {
+        const baudElem = document.getElementById('baudRateSelect');
+        const selectedBaud = baudElem ? parseInt(baudElem.value, 10) : 115200;
+
+        port = await navigator.serial.requestPort();
+        await port.open({
+          baudRate: selectedBaud,
+          bufferSize: 8192
+        });
+
+        try {
+          if (port.setSignals) {
+            await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+          }
+        } catch (sigErr) {}
+
+        statusDot.className = 'dot connected';
+        statusText.textContent = `Conectado (${selectedBaud} baud) · Iniciando telemetría...`;
+        btnConnect.textContent = 'Desconectar';
+        btnConnect.classList.add('disconnect');
+
+        keepReading = true;
+        readLoop(selectedBaud);
+      } catch (err) {
+        console.error('Error al abrir puerto serial:', err);
+        alert('No se pudo conectar al puerto COM (' + err.message + ').\n\n' +
+              'Verificaciones:\n' +
+              '1. Conecta el Arduino Uno (con puente_arduino.ino cargado) por cable USB al PC.\n' +
+              '2. En el diálogo que aparece, selecciona el puerto COM del Arduino (cierra el Monitor Serie si está abierto).\n' +
+              '3. Verifica el cableado: DE10 PIN_W6 (JP1 Pin 9) -> Arduino Pin 6 Digital (D6), GND a GND y SW9 = 0 (115200 baudios).');
+      }
+    });
+
+    async function readLoop(selectedBaud) {
+      const decoder = new TextDecoder();
+      let lineBuffer = '';
+
+      while (keepReading && port && port.readable) {
+        try {
+          reader = port.readable.getReader();
+
+          while (keepReading) {
+            const { value, done } = await reader.read();
+            if (done) break;
+
+            if (value) {
+              lineBuffer += decoder.decode(value, { stream: true });
+              const lines = lineBuffer.split(/\r?\n/);
+              lineBuffer = lines.pop();
+
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed) continue;
+
+                diagRaw.textContent = `[ ${trimmed} ]`;
+
+                const parts = trimmed.split(',');
+                if (parts.length >= 3) {
+                  const sp = parseFloat(parts[0]);
+                  const pv = parseFloat(parts[1]);
+                  const u  = parseFloat(parts[2]);
+
+                  if (!isNaN(sp) && !isNaN(pv) && !isNaN(u)) {
+                    totalPackets++;
+                    lastSecondPackets++;
+
+                    diagPkts.textContent = totalPackets;
+                    statusDot.className = 'dot connected streaming';
+                    statusText.textContent = `Streaming en vivo (${selectedBaud} baud) · #${totalPackets}`;
+
+                    pushData(sp, pv, u);
+                  }
+                }
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Reconectando lectura tras advertencia serial:', err);
+          statusText.textContent = `Re-sincronizando trama serial (${selectedBaud} baud)...`;
+          await new Promise(r => setTimeout(r, 50));
+        } finally {
+          if (reader) {
+            try { reader.releaseLock(); } catch (e) {}
+            reader = null;
+          }
+        }
+      }
+    }
+
+    btnExport.addEventListener('click', () => {
+      if (csvRecords.length <= 1) {
+        alert('Aún no hay datos grabados para exportar.');
+        return;
+      }
+      const csvText = "\uFEFF" + csvRecords.map(e => e.join(",")).join("\r\n");
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `telemetria_planta_presion_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    btnDemo.addEventListener('click', () => {
+      if (demoTimer) {
+        clearInterval(demoTimer);
+        demoTimer = null;
+        btnDemo.textContent = 'Modo Demo';
+        btnDemo.classList.remove('disconnect');
+        diagRaw.textContent = '[ Demo detenido ]';
+        return;
+      }
+
+      btnDemo.textContent = 'Detener Demo';
+      btnDemo.classList.add('disconnect');
+      statusDot.className = 'dot connected streaming';
+      statusText.textContent = 'Simulación Demo activa (20 Hz)';
+
+      let simSp = 40;
+      let simPv = 20;
+      let simU  = 50;
+
+      demoTimer = setInterval(() => {
+        simPv += (simU * 0.8 - simPv) * 0.05 + (Math.random() - 0.5) * 0.4;
+        const err = simSp - simPv;
+        simU = Math.max(0, Math.min(100, simU + err * 0.2));
+
+        totalPackets++;
+        lastSecondPackets++;
+        diagPkts.textContent = totalPackets;
+        diagRaw.textContent = `[ ${Math.round(simSp)},${Math.round(simPv)},${Math.round(simU)} ]`;
+
+        pushData(simSp, simPv, simU);
+      }, 50);
+    });
+
+    renderCharts();
+  </script>
+</body>
+</html>

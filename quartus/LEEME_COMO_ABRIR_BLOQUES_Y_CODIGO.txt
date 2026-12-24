@@ -1,0 +1,99 @@
+================================================================================
+  GUIA RAPIDA: COMO ABRIR LOS BLOQUES (.BDF), EL CODIGO (.VHD) Y PROGRAMAR
+  Proyecto Final de Instrumentacion Industrial — Planta de Presion (UAO)
+  Tarjeta: Terasic DE10-Lite (Intel MAX 10 — 10M50DAF484C7G)
+  Software: Intel / Altera Quartus Prime 25.1 Lite Edition
+================================================================================
+
+1. ABRIR EL PROYECTO DEFINITIVO EN QUARTUS PRIME 25.1
+--------------------------------------------------------------------------------
+  a) Abra Quartus Prime Lite Edition 25.1.
+  b) Haga clic en: File -> Open Project...
+  c) Seleccione el archivo:
+       DE10_Control_Presion.qpf
+     (Tambien puede hacer doble clic directamente sobre DE10_Control_Presion.qpf).
+
+  NOTA: La entidad principal (Top-Level Entity) del proyecto es directamente el
+  diagrama de bloques "DE10_Control_Presion.bdf", el cual ya se encuentra
+  compilado con 0 errores y listo para programar.
+
+2. ABRIR Y VISUALIZAR EL DIAGRAMA DE BLOQUES (.BDF)
+--------------------------------------------------------------------------------
+  a) Si el diagrama no se abre automaticamente al cargar el proyecto, mire el
+     panel izquierdo "Project Navigator":
+       - En la pestana "Hierarchy": haga doble clic sobre "DE10_Control_Presion"
+         (el primer elemento del arbol).
+       - O cambie el desplegable de "Project Navigator" de "Hierarchy" a "Files"
+         y haga doble clic en "DE10_Control_Presion.bdf".
+  b) Para ver los 5 bloques completos en pantalla:
+       Menu View -> Fit in Window  (o presione Ctrl + Shift + W).
+  c) Para ver tambien la arquitectura interna del Bloque 1 (PLL + Modular ADC +
+     Filtro promedio de 32 muestras):
+       En Project Navigator -> Files -> doble clic en "bloque_adc_diagrama.bdf".
+
+3. COMO ABRIR EL CODIGO VHDL (.VHD) DE CADA BLOQUE
+--------------------------------------------------------------------------------
+  Existen DOS formas igual de rapidas:
+
+  OPCION A (Directo desde el diagrama de bloques):
+    - Haga DOBLE CLIC sobre cualquiera de los 5 bloques dentro de
+      DE10_Control_Presion.bdf para abrir inmediatamente su archivo VHDL:
+        1. bloque_adc         -> abre bloque_adc.vhd
+        2. pid_controller     -> abre pid_controller.vhd
+        3. pwm_generator      -> abre pwm_generator.vhd
+        4. decodificador_7seg -> abre decodificador_7seg.vhd
+        5. uart_tx            -> abre uart_tx.vhd
+
+  OPCION B (Desde el Project Navigator):
+    - En Project Navigator -> cambie el menu superior a "Files" (o expanda la
+      jerarquia en "Hierarchy") y haga doble clic en cualquier archivo .vhd:
+        * bloque_adc.vhd         (Subsistema ADC: PLL 10 MHz + Core + Filtro)
+        * muestreo_adc.vhd       (Filtro promedio movil 32 muestras, Ts = 50 ms)
+        * pid_controller.vhd     (Modos ON-OFF, P, PI, PID, Manual + Anti-Windup)
+        * pwm_generator.vhd      (Modulador PWM 10 bits @ 48.8 kHz)
+        * decodificador_7seg.vhd (Driver para 6 displays HEX5..HEX0)
+        * uart_tx.vhd            (Telemetria serial CSV "SP,PV,U\r\n")
+        * top_controlador.vhd    (Referencia estructural equivalente en VHDL)
+
+4. RECOMPILAR EL PROYECTO (SI HACE ALGUN CAMBIO)
+--------------------------------------------------------------------------------
+  - En Quartus GUI: presione el boton azul "Start Compilation" (Ctrl + L) o
+    Menu Processing -> Start Compilation.
+  - O haga doble clic en el script automatico:
+       COMPILAR_PROYECTO.bat
+
+5. PROGRAMAR LA TARJETA DE10-LITE (.SOF)
+--------------------------------------------------------------------------------
+  El bitstream definitivo compilado se encuentra en:
+       output_files\DE10_Control_Presion.sof
+
+  OPCION A (Desde Quartus GUI):
+    1. Conecte la DE10-Lite por cable USB al PC.
+    2. Menu Tools -> Programmer.
+    3. En "Hardware Setup..." seleccione "USB-Blaster [USB-0]".
+    4. Si no aparece cargado, haga clic en "Add File..." y seleccione
+       output_files\DE10_Control_Presion.sof.
+    5. Verifique la casilla "Program/Configure" marcada y presione "Start".
+
+  OPCION B (Automatica por consola):
+    - Haga doble clic en: PROGRAMAR_FPGA.bat
+
+6. RESUMEN DE PINES FISICOS VERIFICADOS EN LABORATORIO (DE10-LITE)
+--------------------------------------------------------------------------------
+  - Entrada Analogica (Sensor 1-5 V) : Arduino A0 (ADC1_IN1, 12 bits)
+  - Salida PWM a Valvula Proporcional: PIN_V8  (Header JP1 Pin 5 = GPIO[4])
+  - Salida Telemetria UART TX        : PIN_W6  (Header JP1 Pin 9 = GPIO[8])
+      -> Conectar DE10 PIN_W6 a Arduino Uno Pin 6 Digital (D6)
+      -> Conectar DE10 GND (JP1 Pin 12) a Arduino GND
+      -> Dejar SW9 = '0' (115200 baudios)
+  - Reloj del Sistema                : MAX10_CLK1_50 = PIN_P11 (50 MHz)
+  - Pulsadores Setpoint / Manual     : KEY0 (+, PIN_B8) y KEY1 (-, PIN_A7)
+  - Switches de Control (SW[9..0])   :
+      SW0 = Marcha (1) / Paro seguro (0)
+      SW1 = Modo ON-OFF | SW2 = Modo P | SW3 = Modo PI | SW4 = Modo PID
+      SW5 = Modo Manual (% directo) | SW6 = Histeresis ON-OFF (±1 / ±2 psi)
+      SW7 = Bypass falla sensor | SW8 = Ver u% en HEX2..0 | SW9 = Baud (0=115200)
+  - Displays 7-Segmentos             :
+      HEX5..HEX3 = Presion Medida PV [psi]
+      HEX2..HEX0 = Setpoint SP [psi] (o Manual % si SW5=1, o u% si SW8=1)
+================================================================================
